@@ -2,9 +2,9 @@
 import numpy as np
 import pandas as pd
 
-from helpers import data, train_test
+from helpers import SYNTHETIC, data, train_test
 from src.config import TRAIN_END
-from src.data import outside_price_limit
+from src.data import fix_index_redenomination, load_gold, outside_price_limit
 
 
 def test_dates_sorted_and_unique():
@@ -46,3 +46,27 @@ def test_train_test_do_not_overlap():
     train, test = train_test()
     assert train.index.max() < test.index.min()
     assert train.index.max() <= pd.Timestamp(TRAIN_END) < test.index.min()
+
+
+def test_price_limit_depends_on_the_date():
+    """The limit was ±20% until 12 March 2020 and ±10% from 13 March 2020 on."""
+    r = pd.DataFrame({"A": np.log([0.85, 0.85, 0.75])},
+                     index=pd.to_datetime(["2020-03-12", "2020-03-13", "2018-08-13"]))
+    assert outside_price_limit(r)["A"].tolist() == [False, True, True]
+    assert outside_price_limit(r["A"]).tolist() == [False, True, True]
+
+
+def test_index_redenomination_is_removed():
+    """A 100x change of scale disappears, a genuine crash stays, a clean series is untouched."""
+    days = pd.bdate_range("2020-07-22", periods=5)
+    clean = pd.Series([1180.0, 1190.0, 1071.0, 1199.0, 1195.0], index=days)
+    broken = clean.copy()
+    broken.iloc[:3] *= 100
+    assert np.allclose(fix_index_redenomination(broken), clean)
+    assert np.allclose(fix_index_redenomination(clean), clean)
+
+
+def test_gold_is_aligned_with_stocks():
+    rets, _, _ = data()
+    gold = load_gold(synthetic=SYNTHETIC)
+    assert gold.index.equals(rets.index) and not gold.isna().any()

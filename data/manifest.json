@@ -1,0 +1,11 @@
+{
+  "source": "Yahoo Finance",
+  "yfinance_version": "1.8.0",
+  "downloaded_on": "2026-12-16",
+  "start": "2015-01-01",
+  "end_exclusive": "2026-10-02",
+  "sha256": {
+    "bist_prices_2015_2026.csv": "522b015b7589b96970983a43b5fc75e7c4bc83459f2e7057fa30bb35da32e755",
+    "bist_prices_unadjusted_2015_2026.csv": "899b2950e3d8809c5b7d6b897a4b8c4165651caf4337dd5c8ee4a31ec89173e2"
+  }
+}

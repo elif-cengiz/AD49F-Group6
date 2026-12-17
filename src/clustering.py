@@ -12,6 +12,10 @@ from sklearn.metrics import adjusted_rand_score, silhouette_score
 from src.config import K_OVERRIDE, K_RANGE, TICKERS
 
 
+class UndefinedCorrelationError(ValueError):
+    """Return observations do not define a complete Pearson distance matrix."""
+
+
 def _return_values(window: pd.DataFrame, min_assets: int) -> np.ndarray:
     if not isinstance(window, pd.DataFrame):
         raise ValueError("Returns must be a pandas DataFrame")
@@ -24,7 +28,7 @@ def _return_values(window: pd.DataFrame, min_assets: int) -> np.ndarray:
         raise ValueError("Returns must be real numeric observations")
     values = window.to_numpy(dtype=float, na_value=np.nan)
     if not np.isfinite(values).all():
-        raise ValueError("Returns contain missing or nonfinite observations")
+        raise UndefinedCorrelationError("Returns contain missing or nonfinite observations")
     return values
 
 
@@ -36,10 +40,10 @@ def corr_distance(r: pd.DataFrame) -> np.ndarray:
     """
     values = _return_values(r, min_assets=2)
     if np.any(np.all(values == values[0], axis=0)):
-        raise ValueError("Pearson correlation is undefined for constant-return assets")
+        raise UndefinedCorrelationError("Pearson correlation is undefined for constant-return assets")
     c = r.corr(method="pearson").to_numpy()
     if not np.isfinite(c).all():
-        raise ValueError("Pearson correlation matrix contains undefined values")
+        raise UndefinedCorrelationError("Pearson correlation matrix contains undefined values")
     if np.any(np.abs(c) > 1 + 1e-12):
         raise ValueError("Pearson correlations must lie in [-1, 1]")
     d = np.sqrt(0.5 * (1 - np.clip(c, -1, 1)))

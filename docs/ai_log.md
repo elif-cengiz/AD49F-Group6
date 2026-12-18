@@ -56,3 +56,9 @@ One entry per meaningful session. The "we audited the tool" moment in the presen
 - **How we verified it:** On the training data the new ratio matches the presentation's `absorption_ratio` helper in src/backtest.py exactly. One test compares a window with a hand eigenvalue computation, another checks that changing future returns does not change past values. The full runner passed 72 of 72 tests.
 - **Training-only check:** Thresholds on = 0.7321 and off = 0.6757 from 1,386 valid training scores. The alarm started 3 times in training (2015-11-11, 2016-11-03, 2020-03-12) and did not start during the August 2018 currency crisis. The 2021–2026 test period was not evaluated.
 - **Lesson:** Hysteresis (on above the 90th percentile, off at the median) keeps the alarm from switching every day when the ratio hovers near one threshold.
+### 2026-12-18 — Elif — Early-warning race
+
+- **Task:** Implement the race rules of strategy_spec.md section 10 (stress days, crises, start of the fall, early/late/missed, false and undetermined alarms).
+- **What Claude produced:** src/race.py and 8 deterministic tests in tests/test_race.py.
+- **How we verified it:** Hand-built price paths check the exact 15% edge (a fall of exactly 15% is not stress), the 60-day edge (60 days early counts, 61 does not), merging of close crises and the tie rule for the start of the fall. Two fixture mistakes in the first draft were caught by the tests and fixed. The full runner passed 80 of 80 tests.
+- **Training-only check:** One crisis in 2015–2020 (Covid: fall from 2020-02-17, first stress day 2020-03-10); all three alarms missed it. August 2018 is not a stress period under the TRY definition. The test period was not evaluated.

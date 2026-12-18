@@ -48,6 +48,13 @@ One entry per meaningful session. The "we audited the tool" moment in the presen
 - **Numerical checks:** During the portfolio review, a scripted reference check used NumPy correlation distances and a small portfolio with expected weights `[0.30, 0.20, 0.50]`. The deterministic hand-worked portfolio fixture reproduced `[1/3, 1/6, 1/4, 1/4]`. The hand-worked alarm fixture used interpolation rank `(5 - 1) * 0.10 = 0.4`, giving `0.14`, and the code returned `[True, False, False, pd.NA]` for scores `[0.10, 0.14, 0.20, NaN]`. These were scripted comparisons with expected values.
 - **Test results:** The complete synthetic runner passed 54 of 54 tests, including 17 clustering and 17 alarm tests. The frozen-data smoke test verified both manifest hashes, selected provisional `k=2` on training returns, and yielded 1,386 valid rolling scores, 119 warm-up dates, and zero invalid full windows. The fitted training threshold was 0.114099 with 139 flagged training dates. Local historical CSV hashes matched their originals.
 - **Limits:** The training alarm rate follows from the fitted quantile. The window and quantile need team approval, equal cluster capital can concentrate the portfolio, and the fixed universe and previously reviewed dates limit later out-of-sample interpretation. The 2021–2026 strategy test period was unevaluated in this work.
+
+### 2026-12-18 — Ahmet — Clustering hysteresis aligned with PCA
+
+- **AI-assisted work:** Codex compared the PCA and clustering interfaces, implemented training-only on/off calibration and the clustering state machine, and added deterministic onset and compatibility tests. The legacy single-threshold call still works.
+- **Verification:** Both runners passed 72 tests before editing and 80 afterward, with zero failures or skips. Each ran all six frozen-data tests with the CSVs present, and the frozen manifest hashes matched before and after. The hand-worked sequence matched both the nullable Boolean outputs and zero-based onset positions 2 and 8.
+- **Training check:** The frozen 2015–2020 slice yielded `k=2`, 1,386 valid 120-observation scores, an opening threshold of 0.114098686, and a closing threshold of 0.139847815. There were 11 episodes and 413 active observations (29.80% of valid scores). The methodology lists all episode dates and durations.
+- **Limits:** The diagnostics use parameters fitted on the same training period and provide no predictive claim. The strategy test period was unevaluated. Before the backtest, both alarms need the same test-boundary initialization convention.
 ### 2026-12-18 — Elif — PCA absorption-ratio alarm
 
 - **Task:** Build the "PCA eye": a close-dated absorption-ratio alarm with the same interface as the clustering alarm.

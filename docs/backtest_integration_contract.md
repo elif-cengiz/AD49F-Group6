@@ -1,6 +1,6 @@
 # Backtest integration contract
 
-The clustering and alarm functions below are implemented. The execution, exposure, and accounting rules are a handoff for the backtest and PCA owners. The [parameter proposal](proposed_final_parameters.md) records decisions that still need approval.
+The clustering and both hysteresis alarm interfaces are implemented. The execution, exposure, and accounting rules are a handoff for the backtest owner. The [parameter proposal](proposed_final_parameters.md) records the earlier proposal. The approved hysteresis rules and the remaining initialization decision are recorded here.
 
 ## Implemented interfaces
 
@@ -15,11 +15,12 @@ Use real daily stock returns from `load_data()`. The first result is a date-by-t
 | `cluster_weights_from_labels(window: pd.DataFrame, labels) -> pd.Series` | Accepts a ticker-indexed label Series or a positional sequence in column order. Returns finite, nonnegative weights indexed by ticker and summing to one. |
 | `cluster_risk_weights(window: pd.DataFrame, k: int, method: str = "average") -> pd.Series` | Fits clusters and applies equal capital across realized clusters and inverse sample volatility within them. Returns a ticker-indexed Series. |
 | `rolling_silhouette(returns: pd.DataFrame, *, window: int, k: int, method: str = "average", return_diagnostics: bool = False) -> pd.Series \| tuple[pd.Series, pd.DataFrame]` | Returns float scores on the original dates, optionally with realized group count, status, and reason for undefined windows. |
-| `fit_cluster_threshold(scores: pd.Series, *, train_end, quantile: float = 0.10) -> float` | Fits a linear empirical quantile using at least five finite scores through the inclusive training calendar date. |
-| `cluster_alarm(scores: pd.Series, *, threshold: float) -> pd.Series` | Returns a date-aligned nullable Boolean Series. A score strictly below the threshold gives `True`, equality or above gives `False`, and an unavailable score gives `pd.NA`. |
+| `fit_cluster_thresholds(scores: pd.Series, *, train_end, on_quantile: float = 0.10, off_quantile: float = 0.50) -> tuple[float, float]` | Returns `(on, off)` using linear quantiles of at least five finite scores through the inclusive training calendar date. The single-quantile fitter remains available. |
+| `cluster_alarm(scores: pd.Series, *, on: float, off: float) -> pd.Series` | Final strategy call. Starts inactive, activates strictly below `on`, clears at or above `off`, and preserves state between thresholds. Unavailable scores yield `pd.NA` without changing state. The legacy `threshold=` form sets both thresholds equal. |
+| `alarm_onsets(alarm: pd.Series) -> pd.Series` | Returns inactive-to-active transition dates as a Series named `onset`. Missing days are ignored. The result matches the PCA onset interface. |
 | `silhouette_change(scores: pd.Series, *, periods: int) -> pd.Series` | Returns the current score minus the score at the observation lag. Missing endpoints give `NaN`. |
 
-Rolling silhouette refits the average-linkage partition with a fixed requested `k` on exactly the trailing `window` observations, including the current close. It scores the partition using that window's precomputed distance matrix. Warm-up dates, undefined correlations, and cuts with fewer than two or as many groups as assets produce `NaN`. Calibrate `k` and the threshold only on training observations, then freeze both before evaluation.
+Rolling silhouette refits the average-linkage partition with a fixed requested `k` on exactly the trailing `window` observations, including the current close. It scores the partition using that window's precomputed distance matrix. Warm-up dates, undefined correlations, and cuts with fewer than two or as many groups as assets produce `NaN`. Calibrate `k` and both thresholds only on training observations, then freeze them before evaluation.
 
 ### Example calls for Berke
 
@@ -37,23 +38,23 @@ equity_target = cluster_risk_weights(history, k)
 # equity_target = cluster_weights_from_labels(history, labels_by_ticker)
 ```
 
-This example calibrates with caller-supplied research settings and then scores data available through `observation_close`. The observation close must follow the training cutoff for a prospective signal. During training, using the final training parameters gives retrospective diagnostics.
+This example uses the approved 120-observation window and replays prior scores through `observation_close`. Replaying scores is one option for carrying state across the test boundary. The team must settle the boundary convention for both alarms before backtesting. During training, using the final training parameters gives retrospective diagnostics.
 
 ```python
-from src.alarm_cluster import cluster_alarm, fit_cluster_threshold, rolling_silhouette
+from src.alarm_cluster import cluster_alarm, fit_cluster_thresholds, rolling_silhouette
 
+alarm_window = 120
 training_scores = rolling_silhouette(train, window=alarm_window, k=k)
-threshold = fit_cluster_threshold(
-    training_scores, train_end=TRAIN_END, quantile=cluster_quantile
-)
+on, off = fit_cluster_thresholds(training_scores, train_end=TRAIN_END)
 observed = rets.loc[:observation_close]
 scores = rolling_silhouette(observed, window=alarm_window, k=k)
-alarm_at_close = cluster_alarm(scores, threshold=threshold).iloc[-1]
+alarm_at_close = cluster_alarm(scores, on=on, off=off).iloc[-1]
 ```
 
 ## Proposed backtest handoff
 
-- **Signal alignment.** Elif's PCA alarm should return the same pandas nullable Boolean dtype, indexed by the dates on which the close observations are known. Require unique, increasing dates and align both Series to the same BIST trading calendar. Preserve `pd.NA` for absent dates and undefined observations. Resolve unknowns and initialization under the approved policy before converting any signal to a trade.
+- **Signal alignment.** PCA and clustering alarms both return close-dated pandas nullable Boolean Series. PCA activates strictly above the training 90th percentile and clears at or below the median. Clustering activates strictly below the training 10th percentile and clears at or above the median. Align both to the BIST trading calendar, preserving `pd.NA` for unavailable observations. Under the approved OR rule, an available `True` triggers the combined signal. An unresolved combined signal retains the previous exposure state.
+- **Test-boundary initialization.** Both alarm functions start inactive at the first supplied observation. Use the same convention for both at the test boundary. Explicitly agree whether to replay training scores with frozen thresholds and carry forward both states, or start both states inactive from the first test score. Rolling windows may contain historical training observations under either convention. Specify opening portfolio exposure and whether the final training observation can initiate a first test-period fill.
 - **Observation, execution, and returns.** A signal dated at close t is known after that close. Under the proposed close-only convention, it can fill at the next available close. The old holdings earn the close-to-close return ending at the fill. The new holdings earn the return interval beginning at the fill. Keep the observation date, fill date, and realized return interval distinct in the backtest output.
 - **Calendar and drift.** Compute the base equity targets on the monthly schedule from the trailing estimation window before the fill. Layer daily alarm-driven exposure changes on top of the equity allocation. Track shares and cash between fills so weights drift with prices. Define how to restore the equity sleeve after an alarm, including which equity weights to restore between monthly rebalances.
 - **Net turnover and costs.** If a monthly rebalance and an alarm transition share a fill date, combine them into one final target. Compute each trade from drifted pre-fill holdings to that target and charge costs once on the resulting net traded notional. Apply commission and any approved slippage to the buy and sell notional of traded instruments. The cash balancing leg has no separate equity commission. Agree on the cost of any initial allocation, the turnover reporting denominator, and the cost model for defensive instruments.

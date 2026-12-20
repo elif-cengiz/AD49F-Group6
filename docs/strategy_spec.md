@@ -88,10 +88,11 @@ Both eyes use the same rule (switch on in the 10% tail of the training distribut
 - **Alarm start:** the first day of each run of alarm days (`alarm_onsets`). Each start is counted separately.
 - **Early warning:** an alarm starts in the **60** trading days up to and including the start of the fall. **Lead time** = trading days from the earliest such start to the start of the fall.
 - **Late warning:** reported separately when the first alarm start falls after the start of the fall but no later than the first stress day.
-- **False alarm:** an alarm start with no stress day in the following 60 trading days.
-- **Undetermined:** an alarm start with fewer than 60 trading days of data after it and no stress day so far is neither a hit nor a false alarm; it is listed separately.
-- All day counts are trading days.
-- Training and test crises are reported separately. The test period is the answer to the research question.
+- **Warned start:** an alarm start between 60 trading days before a crisis's start of the fall and that crisis's last stress day. Every early or late warning is therefore a warned start, so no start can be both an early warning and a false alarm.
+- **False alarm:** an alarm start that is not a warned start and has at least 80 trading days of data after it in the same period (60 days plus the 20-day stress window, because a fall that starts within 60 days is only recognised up to 20 days later).
+- **Undetermined:** an alarm start that is not a warned start and has fewer than 80 trading days of data after it in the same period. It is listed separately.
+- **Periods:** training and test are scored separately. Only crises whose first stress day lies in the period and alarm starts inside the period count, and the period end acts as the end of the data. Stress days still use the full history for their 20-day look-back.
+- All day counts are trading days. The test period is the answer to the research question.
 
 ## 11. Robustness scenarios
 

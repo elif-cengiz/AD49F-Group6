@@ -133,17 +133,64 @@ def fit_cluster_threshold(scores: pd.Series, *, train_end, quantile: float = 0.1
     return float(training.quantile(quantile, interpolation="linear"))
 
 
-def cluster_alarm(scores: pd.Series, *, threshold: float) -> pd.Series:
+def fit_cluster_thresholds(
+    scores: pd.Series,
+    *,
+    train_end,
+    on_quantile: float = 0.10,
+    off_quantile: float = 0.50,
+) -> tuple[float, float]:
+    """Return (on, off) linear quantiles of finite scores through the training date."""
+    on = fit_cluster_threshold(scores, train_end=train_end, quantile=on_quantile)
+    off = fit_cluster_threshold(scores, train_end=train_end, quantile=off_quantile)
+    if on_quantile > off_quantile:
+        raise ValueError("on_quantile must not exceed off_quantile")
+    return on, off
+
+
+def cluster_alarm(
+    scores: pd.Series,
+    *,
+    on: float | None = None,
+    off: float | None = None,
+    threshold: float | None = None,
+) -> pd.Series:
     """Return nullable Boolean alarms with the same index and no execution lag.
 
-    A finite score strictly below threshold triggers an alarm. A missing or
-    nonfinite score produces pd.NA. Each value is known after its indexed close.
+    Starting inactive, turn on strictly below on and turn off at or above off.
+    Between thresholds the state persists. A missing or nonfinite score gives
+    pd.NA without changing state. Each value is known after its indexed close.
+    The final strategy uses on and off; legacy threshold sets both to that value.
     """
     _check_scores(scores)
-    if isinstance(threshold, (bool, np.bool_)) or not isinstance(threshold, Real) or not -1 <= threshold <= 1:
-        raise ValueError("threshold must be a finite real number in [-1, 1]")
+    if threshold is not None:
+        if on is not None or off is not None:
+            raise ValueError("Use either threshold or both on and off")
+        on = off = threshold
+    if (not all(isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
+                for value in (on, off))
+            or not -1 <= on <= off <= 1):
+        raise ValueError("thresholds must satisfy -1 <= on <= off <= 1 and be finite real numbers")
     valid = _valid_scores(scores)
-    return (valid < threshold).astype("boolean").mask(valid.isna()).rename("cluster_alarm")
+    state = False
+    out = []
+    for value in valid.to_numpy():
+        if np.isnan(value):
+            out.append(pd.NA)
+            continue
+        state = value < (off if state else on)
+        out.append(state)
+    return pd.Series(out, index=scores.index, dtype="boolean", name="cluster_alarm")
+
+
+def alarm_onsets(alarm: pd.Series) -> pd.Series:
+    """Return onset dates, ignoring unavailable observations, as in the PCA alarm."""
+    if not isinstance(alarm, pd.Series):
+        raise ValueError("Alarm must be a pandas Series")
+    _check_dates(alarm.index)
+    known = alarm.dropna().astype(bool)
+    started = known & ~known.shift(1, fill_value=False)
+    return pd.Series(started[started].index, name="onset")
 
 
 def silhouette_change(scores: pd.Series, *, periods: int) -> pd.Series:

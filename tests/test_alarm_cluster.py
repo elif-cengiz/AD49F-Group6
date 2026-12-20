@@ -8,11 +8,14 @@ from numpy.testing import assert_allclose, assert_raises_regex
 from sklearn.metrics import silhouette_score
 
 from src.alarm_cluster import (
+    alarm_onsets,
     cluster_alarm,
     fit_cluster_threshold,
+    fit_cluster_thresholds,
     rolling_silhouette,
     silhouette_change,
 )
+from src.alarm_pca import alarm_onsets as pca_alarm_onsets, pca_alarm
 from src.clustering import choose_k, cluster_risk_weights, hier_labels
 
 
@@ -223,3 +226,81 @@ def test_alarm_works_with_training_cluster_selection_and_portfolio_weights():
     weights = cluster_risk_weights(returns.iloc[5:10], k)
     pd.testing.assert_index_equal(weights.index, returns.columns)
     assert_allclose(weights.sum(), 1.0)
+
+
+def test_hysteresis_thresholds_use_only_finite_training_scores():
+    scores = _scores([0.10, np.nan, 0.20, np.inf, 0.30, 0.40, -np.inf, 0.50, -1.0])
+    cutoff = scores.index[7]
+    thresholds = fit_cluster_thresholds(scores, train_end=cutoff)
+    assert_allclose(thresholds, [0.14, 0.30])
+    changed = scores.copy()
+    changed.iloc[-1] = 2.0
+    assert fit_cluster_thresholds(changed, train_end=cutoff) == thresholds
+    assert_allclose(
+        fit_cluster_thresholds(scores, train_end=cutoff, on_quantile=0.25, off_quantile=0.75),
+        [0.20, 0.40],
+    )
+
+
+def test_hysteresis_calibration_rejects_invalid_quantiles():
+    scores = _scores([0.10] * 5)
+    cutoff = scores.index[-1]
+    with assert_raises_regex(ValueError, "on_quantile"):
+        fit_cluster_thresholds(scores, train_end=cutoff, on_quantile=0.80, off_quantile=0.50)
+    with assert_raises_regex(ValueError, "quantile"):
+        fit_cluster_thresholds(scores, train_end=cutoff, off_quantile=np.inf)
+
+
+def test_hysteresis_hand_calculation_and_onsets():
+    scores = _scores([0.25, 0.10, 0.09, 0.15, np.nan, 0.12, 0.20, 0.15, 0.08])
+    actual = cluster_alarm(scores, on=0.10, off=0.20)
+    expected = pd.Series([False, False, True, True, pd.NA, True, False, False, True],
+                         index=scores.index, dtype="boolean", name="cluster_alarm")
+    pd.testing.assert_series_equal(actual, expected)
+    assert alarm_onsets(actual).tolist() == scores.index[[2, 8]].tolist()
+
+
+def test_missing_and_nonfinite_scores_preserve_both_states():
+    scores = _scores([np.nan, 0.15, 0.0, np.inf, 0.15, -np.inf, 0.21, np.nan, 0.15])
+    actual = cluster_alarm(scores, on=0.10, off=0.20)
+    expected = pd.Series([pd.NA, False, True, pd.NA, True, pd.NA, False, pd.NA, False],
+                         index=scores.index, dtype="boolean", name="cluster_alarm")
+    pd.testing.assert_series_equal(actual, expected)
+    assert alarm_onsets(actual).tolist() == [scores.index[2]]
+    assert alarm_onsets(actual.iloc[:1]).empty
+
+
+def test_equal_thresholds_match_legacy_calls():
+    scores = _scores([0.10, 0.14, np.nan, 0.13, 0.14, 0.20])
+    actual = cluster_alarm(scores, on=0.14, off=0.14)
+    pd.testing.assert_series_equal(actual, cluster_alarm(scores, threshold=0.14))
+    assert actual.dropna().tolist() == [True, False, True, False, False]
+
+
+def test_hysteresis_rejects_invalid_threshold_pairs_and_mixed_calls():
+    scores = _scores([0.0])
+    for on, off in ((0.3, 0.2), (-1.1, 0.2), (0.1, 1.1), (np.nan, 0.2),
+                    (0.1, np.inf), (True, 1.0), (0.1, None)):
+        with assert_raises_regex(ValueError, "thresholds"):
+            cluster_alarm(scores, on=on, off=off)
+    with assert_raises_regex(ValueError, "either threshold"):
+        cluster_alarm(scores, on=0.1, off=0.2, threshold=0.2)
+
+
+def test_future_score_perturbations_leave_historical_hysteresis_unchanged():
+    scores = _scores([0.30, 0.08, np.nan, 0.15, 0.21, 0.05, 0.30])
+    changed = scores.copy()
+    changed.iloc[4:] = 0.15
+    original = cluster_alarm(scores, on=0.10, off=0.20)
+    actual = cluster_alarm(changed, on=0.10, off=0.20)
+    pd.testing.assert_series_equal(actual.iloc[:4], original.iloc[:4])
+    pd.testing.assert_series_equal(alarm_onsets(actual.iloc[:4]), alarm_onsets(original.iloc[:4]))
+
+
+def test_reflected_pca_signal_matches_clustering_interface_and_onsets():
+    scores = _scores([0.08, 0.15, np.nan, 0.10, 0.20, 0.11, 0.03, 0.25])
+    on, off = 0.10, 0.20
+    cluster = cluster_alarm(scores, on=on, off=off)
+    pca = pca_alarm(1 - scores, on=1 - on, off=1 - off)
+    pd.testing.assert_series_equal(cluster, pca.rename("cluster_alarm"))
+    pd.testing.assert_series_equal(alarm_onsets(cluster), pca_alarm_onsets(pca))

@@ -1,0 +1,7 @@
+,Ann. return,Ann. vol,Return/vol,Max drawdown
+XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+Equal weight,0.598534,0.294513,2.032282,-0.213504
+"Cluster-balanced, no alarm",0.652820,0.313246,2.084051,-0.255087
+Cluster + PCA alarm,0.377118,0.221749,1.700651,-0.235248
+Cluster + clustering alarm,0.602773,0.288634,2.088362,-0.214099
+Cluster + combined alarm,0.341081,0.202199,1.686862,-0.196092

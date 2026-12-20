@@ -20,6 +20,8 @@ for mod_name in [
     "test_alarm_cluster",
     "test_alarm_pca",
     "test_race",
+    "test_risk",
+    "test_final_backtest",
 ]:
     mod = importlib.import_module(mod_name)
     for name in sorted(n for n in dir(mod) if n.startswith("test_")):

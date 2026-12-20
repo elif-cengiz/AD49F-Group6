@@ -159,3 +159,265 @@ def act3(rets, bench, fx, k=None):
     ax1.set_title(f"When does the market turn into a single bet? ({AR_WINDOW}-day window)")
     savefig("3b_absorption_ratio.png")
     return bt, table, att
+
+
+# =====================================================================================================
+# Final project: six portfolios, daily alarms, costs (Member C). Rules: docs/strategy_spec.md.
+# Run:  python -m src.backtest
+# =====================================================================================================
+from src.risk import (ALARM_EXPOSURE, SLIPPAGE_BPS, SLIPPAGE_ROBUST, concentration,  # noqa: E402
+                      cost_rate, performance, to_usd, trading)
+
+XU = "XU100 buy-and-hold"
+CBN = "Cluster-balanced, no alarm"
+CB_PCA = "Cluster + PCA alarm"
+CB_CL = "Cluster + clustering alarm"
+CB_OR = "Cluster + combined alarm"
+PORTFOLIOS = [XU, EW, CBN, CB_PCA, CB_CL, CB_OR]
+BENCH_ASSET = "XU100"
+GOLD_ASSET = "GOLD"
+
+
+def simulate(simple: pd.DataFrame, targets: dict, rate: float):
+    """Daily simulation with trades at the close.
+
+    simple: daily simple returns of the instruments; the first row is the first day of the simulation.
+    targets: {date: weights over instruments}; on that day's close the holdings are moved to these weights.
+             Weights may sum to less than 1; the rest is TRY cash with 0% return.
+    rate: cost per unit of traded value (buys and sells).
+
+    The portfolio starts as 1 in cash before the first day. On each day the holdings first earn that day's
+    return (so a trade at the close of day t earns returns from t+1 on), then the trade is made. The cost is
+    paid out of the portfolio: after the trade, value = value before the trade - rate x traded value.
+    Returns (daily net returns, traded value / value, costs / value, end-of-day weights).
+    """
+    cols = simple.columns
+    R = simple.to_numpy(dtype=float)
+    if not np.isfinite(R).all():
+        raise ValueError("Instrument returns must be finite")
+    h = np.zeros(len(cols))
+    cash, prev = 1.0, 1.0
+    rets, turn, cost, w_end = [], [], [], []
+    for i, d in enumerate(simple.index):
+        h = h * (1 + R[i])
+        value = h.sum() + cash
+        traded = paid = 0.0
+        if d in targets:
+            w = targets[d].reindex(cols).fillna(0.0).to_numpy(dtype=float)
+            if (w < -1e-12).any() or w.sum() > 1 + 1e-9:
+                raise ValueError(f"Invalid target weights on {d.date()}")
+            after = value
+            for _ in range(5):                                  # cost depends on the value after the cost
+                traded = np.abs(w * after - h).sum()
+                after = value - rate * traded
+            paid = value - after
+            h, cash = w * after, after * (1 - w.sum())
+            traded, paid, value = traded / value, paid / value, after
+        rets.append(value / prev - 1)
+        turn.append(traded)
+        cost.append(paid)
+        w_end.append(h / value)
+        prev = value
+    idx = simple.index
+    return (pd.Series(rets, index=idx), pd.Series(turn, index=idx), pd.Series(cost, index=idx),
+            pd.DataFrame(w_end, index=idx, columns=cols))
+
+
+def first_days_of_months(days: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    s = pd.Series(days, index=days)
+    return pd.DatetimeIndex(s.groupby(days.to_period("M")).first().values)
+
+
+def monthly_cluster_targets(rets: pd.DataFrame, fill_days: pd.DatetimeIndex, k: int) -> dict:
+    """Cluster-balanced stock weights for each monthly trade day f, using only the 250 returns before f
+    (decided at the close of the previous day, traded at the close of f)."""
+    from src.clustering import cluster_risk_weights
+    return {f: cluster_risk_weights(rets.loc[rets.index < f].tail(LOOKBACK), k) for f in fill_days}
+
+
+def alarm_state(alarm: pd.Series) -> pd.Series:
+    """Alarm on/off at each close: a missing value keeps the last valid state; before the first valid value: off."""
+    return alarm.astype("boolean").ffill().fillna(False).astype(bool)
+
+
+def compute_alarms(rets: pd.DataFrame, k: int) -> dict:
+    """PCA, clustering and combined alarms on every day, known at that day's close.
+    Thresholds come from training scores only; windows only look back, so the test period is never used
+    to decide anything before it."""
+    from src.alarm_cluster import cluster_alarm, fit_cluster_thresholds, rolling_silhouette
+    from src.alarm_pca import fit_pca_thresholds, pca_alarm, rolling_absorption_ratio
+
+    ar = rolling_absorption_ratio(rets, window=AR_WINDOW)
+    on, off = fit_pca_thresholds(ar, train_end=TRAIN_END)
+    pca = pca_alarm(ar, on=on, off=off)
+    sil = rolling_silhouette(rets, window=AR_WINDOW, k=k)
+    c_on, c_off = fit_cluster_thresholds(sil, train_end=TRAIN_END)
+    clu = cluster_alarm(sil, on=c_on, off=c_off)
+    combined = (pca.astype("boolean") | clu.astype("boolean")).rename("combined_alarm")  # True|NA = True
+    return {"pca": pca, "cluster": clu, "combined": combined,
+            "thresholds": {"pca": (on, off), "cluster": (c_on, c_off)}}
+
+
+def alarm_targets(month_targets: dict, state: pd.Series, days: pd.DatetimeIndex, sleeve: str | None = None) -> dict:
+    """Targets of an alarm portfolio.
+
+    state: alarm on/off at each close (all days, test and before). The state known at the close of t is
+    traded at the close of t+1. A trade happens on every monthly day and on every day after the state
+    changed. Target = exposure x this month's cluster weights; the rest goes to the sleeve (cash or gold).
+    """
+    used = state.shift(1).reindex(days)                        # state decided at the previous close
+    if used.isna().any():
+        raise ValueError("The alarm state must be known on the day before every trading day")
+    used = used.astype(bool)
+    months = sorted(month_targets)
+    targets = {}
+    for i, f in enumerate(days):
+        current = [m for m in months if m <= f]
+        if not current:
+            continue
+        changed = i > 0 and used.iloc[i] != used.iloc[i - 1]
+        if f in month_targets or changed or i == 0:
+            e = ALARM_EXPOSURE if used.iloc[i] else 1.0
+            w = month_targets[current[-1]] * e
+            if sleeve is not None:
+                w = pd.concat([w, pd.Series({sleeve: 1.0 - e})])
+            targets[f] = w
+    return targets
+
+
+def run_final(rets: pd.DataFrame, bench: pd.Series, k: int, alarms: dict, *,
+              slippage_bps: float = SLIPPAGE_BPS, gold: pd.Series | None = None) -> dict:
+    """The six portfolios on the test period (first trading day after TRAIN_END to the end).
+
+    alarms: {"pca", "cluster", "combined"} -> alarm Series on all days (see compute_alarms).
+    gold: TRY gold log returns; if given, the alarm portfolios hold gold instead of cash (robustness).
+    Every portfolio starts in cash and buys at the close of the first test day, paying the cost.
+    """
+    days = rets.index[rets.index > pd.Timestamp(TRAIN_END)]
+    simple = np.exp(rets.loc[days]) - 1
+    simple[BENCH_ASSET] = np.exp(bench.reindex(days)) - 1
+    sleeve = None
+    if gold is not None:
+        simple[GOLD_ASSET] = np.exp(gold.reindex(days)) - 1
+        sleeve = GOLD_ASSET
+    months = first_days_of_months(days)
+    month_targets = monthly_cluster_targets(rets, months, k)
+    stocks = rets.columns
+    ew = pd.Series(1 / len(stocks), index=stocks)
+
+    targets = {XU: {days[0]: pd.Series({BENCH_ASSET: 1.0})},
+               EW: {f: ew for f in months},
+               CBN: dict(month_targets)}
+    for name, key in [(CB_PCA, "pca"), (CB_CL, "cluster"), (CB_OR, "combined")]:
+        targets[name] = alarm_targets(month_targets, alarm_state(alarms[key]), days, sleeve)
+
+    rate = cost_rate(slippage_bps)
+    out = {"returns": {}, "turnover": {}, "costs": {}, "weights": {}}
+    for name in PORTFOLIOS:
+        r, t, c, w = simulate(simple, targets[name], rate)
+        out["returns"][name], out["turnover"][name], out["costs"][name] = r, t, c
+        out["weights"][name] = w
+    for key in ["returns", "turnover", "costs"]:
+        out[key] = pd.DataFrame(out[key])
+    risky = [c for c in simple.columns if c != GOLD_ASSET]          # stocks and the XU100 index
+    out["stock_share"] = pd.DataFrame({n: w[risky].sum(axis=1) for n, w in out["weights"].items()})
+    out["month_targets"] = pd.DataFrame(month_targets).T
+    out["targets"] = targets
+    return out
+
+
+def summary_tables(res: dict, fx: pd.Series) -> dict:
+    """Performance in TRY and USD, trading activity and concentration of the stock weights."""
+    r = res["returns"]
+    tables = {
+        "TRY": pd.DataFrame({n: performance(r[n]) for n in r}).T,
+        "USD": pd.DataFrame({n: performance(to_usd(r[n], fx)) for n in r}).T,
+        "Trading": pd.DataFrame({n: trading(res["turnover"][n], res["costs"][n], res["stock_share"][n])
+                                 for n in r}).T,
+        "Concentration": pd.DataFrame({
+            EW: concentration(pd.DataFrame(1.0, index=res["month_targets"].index,
+                                           columns=res["month_targets"].columns)),
+            "Cluster-balanced (monthly targets)": concentration(res["month_targets"]),
+        }).T,
+    }
+    return tables
+
+
+def _pct(table: pd.DataFrame) -> pd.DataFrame:
+    out = table.copy().astype(object)
+    for c in table:
+        if c in ("Return/vol",) or c.startswith("Effective") or c == "Trading days":
+            out[c] = table[c].map(lambda x: f"{x:.2f}" if c != "Trading days" else f"{int(x)}")
+        elif c.startswith("HHI"):
+            out[c] = table[c].map(lambda x: f"{x:.3f}")
+        else:
+            out[c] = table[c].map(lambda x: f"{x:.1%}")
+    return out
+
+
+def final_report(out_dir: str = "results") -> dict:
+    """Run the main scenario and the robustness scenarios, print the tables and save them as CSV."""
+    import os
+
+    import matplotlib.pyplot as plt
+
+    from src.clustering import choose_k
+    from src.data import load_data, load_gold, split
+    from src.plotting import BLUE, GREY, LIGHT, ORANGE, RED, savefig
+
+    rets, bench, fx = load_data()
+    gold = load_gold()
+    k = choose_k(split(rets)[0])
+    alarms = compute_alarms(rets, k)
+    days = rets.index[rets.index > pd.Timestamp(TRAIN_END)]
+    print(f"\n=== Final backtest: {days[0].date()} – {days[-1].date()}, {len(days)} days, k = {k} ===")
+    print(f"  Thresholds (training only): PCA on > {alarms['thresholds']['pca'][0]:.4f}, "
+          f"off <= {alarms['thresholds']['pca'][1]:.4f} | clustering on < {alarms['thresholds']['cluster'][0]:.4f}, "
+          f"off >= {alarms['thresholds']['cluster'][1]:.4f}")
+
+    os.makedirs(out_dir, exist_ok=True)
+    main = run_final(rets, bench, k, alarms)
+    tables = summary_tables(main, fx)
+    for name, t in tables.items():
+        print(f"\n  --- {name} (main scenario: cash at 0%, slippage {SLIPPAGE_BPS} bp + commission {COST_BPS} bp) ---")
+        print(_pct(t).to_string())
+        t.to_csv(os.path.join(out_dir, f"final_{name.lower()}.csv"), float_format="%.6f")
+
+    rows = {}
+    for label, kw in ([(f"slippage {s} bp", {"slippage_bps": s}) for s in (SLIPPAGE_BPS, *SLIPPAGE_ROBUST)]
+                      + [("gold instead of cash", {"gold": gold})]):
+        res = main if label == f"slippage {SLIPPAGE_BPS} bp" else run_final(rets, bench, k, alarms, **kw)
+        perf = pd.DataFrame({n: performance(res["returns"][n]) for n in PORTFOLIOS}).T
+        for n in PORTFOLIOS:
+            rows[(label, n)] = perf.loc[n]
+    robust = pd.DataFrame(rows).T
+    robust.index.names = ["Scenario", "Portfolio"]
+    print("\n  --- Robustness (TRY) ---")
+    print(_pct(robust).to_string())
+    robust.to_csv(os.path.join(out_dir, "final_robustness.csv"), float_format="%.6f")
+
+    act = pd.DataFrame({n: {"Days with alarm on (test)": float(alarm_state(alarms[n]).reindex(days).mean()),
+                            "Alarm starts (test)": int((alarm_state(alarms[n]).reindex(days).astype(int)
+                                                        .diff() == 1).sum())}
+                        for n in ["pca", "cluster", "combined"]}).T
+    print("\n  --- Alarm activity in the test period ---")
+    shown = act.astype(object)
+    shown.iloc[:, 0] = act.iloc[:, 0].map(lambda x: f"{x:.1%}")
+    shown.iloc[:, 1] = act.iloc[:, 1].map(lambda x: f"{int(x)}")
+    print(shown.to_string())
+    act.to_csv(os.path.join(out_dir, "final_alarm_activity.csv"), float_format="%.6f")
+    main["returns"].to_csv(os.path.join(out_dir, "final_daily_returns_try.csv"), float_format="%.8f")
+
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    colours = {XU: GREY, EW: LIGHT, CBN: BLUE, CB_PCA: RED, CB_CL: ORANGE, CB_OR: "#5b8c5a"}
+    for n in PORTFOLIOS:
+        ax.plot((1 + main["returns"][n]).cumprod(), color=colours[n], label=n, lw=1.3)
+    ax.set_yscale("log")
+    ax.set_title("Test period, TRY, after costs (log scale)")
+    ax.legend(frameon=False, fontsize=8)
+    savefig("final_wealth.png")
+    return {"main": main, "tables": tables, "robustness": robust, "alarms": alarms, "activity": act}
+
+
+if __name__ == "__main__":
+    final_report()

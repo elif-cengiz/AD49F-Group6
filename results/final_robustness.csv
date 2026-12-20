@@ -1,0 +1,25 @@
+Scenario,Portfolio,Ann. return,Ann. vol,Return/vol,Max drawdown
+slippage 10 bp,XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+slippage 10 bp,Equal weight,0.598534,0.294513,2.032282,-0.213504
+slippage 10 bp,"Cluster-balanced, no alarm",0.652820,0.313246,2.084051,-0.255087
+slippage 10 bp,Cluster + PCA alarm,0.377118,0.221749,1.700651,-0.235248
+slippage 10 bp,Cluster + clustering alarm,0.602773,0.288634,2.088362,-0.214099
+slippage 10 bp,Cluster + combined alarm,0.341081,0.202199,1.686862,-0.196092
+slippage 5 bp,XU100 buy-and-hold,0.445994,0.280268,1.591311,-0.228609
+slippage 5 bp,Equal weight,0.599288,0.294522,2.034785,-0.213504
+slippage 5 bp,"Cluster-balanced, no alarm",0.654901,0.313274,2.090505,-0.254828
+slippage 5 bp,Cluster + PCA alarm,0.378655,0.221761,1.707490,-0.234920
+slippage 5 bp,Cluster + clustering alarm,0.605810,0.288676,2.098581,-0.213632
+slippage 5 bp,Cluster + combined alarm,0.342630,0.202201,1.694500,-0.195554
+slippage 20 bp,XU100 buy-and-hold,0.445614,0.280272,1.589936,-0.228609
+slippage 20 bp,Equal weight,0.597026,0.294497,2.027274,-0.213504
+slippage 20 bp,"Cluster-balanced, no alarm",0.648667,0.313193,2.071141,-0.255606
+slippage 20 bp,Cluster + PCA alarm,0.374049,0.221729,1.686967,-0.235903
+slippage 20 bp,Cluster + clustering alarm,0.596717,0.288557,2.067936,-0.215030
+slippage 20 bp,Cluster + combined alarm,0.337989,0.202197,1.671582,-0.197166
+gold instead of cash,XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+gold instead of cash,Equal weight,0.598534,0.294513,2.032282,-0.213504
+gold instead of cash,"Cluster-balanced, no alarm",0.652820,0.313246,2.084051,-0.255087
+gold instead of cash,Cluster + PCA alarm,0.615128,0.241012,2.552274,-0.246609
+gold instead of cash,Cluster + clustering alarm,0.673847,0.296734,2.270880,-0.269752
+gold instead of cash,Cluster + combined alarm,0.638508,0.233406,2.735613,-0.264117

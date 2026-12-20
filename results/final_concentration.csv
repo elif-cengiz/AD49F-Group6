@@ -1,0 +1,3 @@
+,"Max stock weight, avg","Max stock weight, max","Max sector weight, avg","Max sector weight, max","HHI, avg","HHI, max","Effective stocks (1/HHI), avg","Effective stocks (1/HHI), max"
+Equal weight,0.050000,0.050000,0.200000,0.200000,0.050000,0.050000,20.000000,20.000000
+Cluster-balanced (monthly targets),0.371183,0.500000,0.461052,0.500000,0.196572,0.263562,6.488471,16.681257

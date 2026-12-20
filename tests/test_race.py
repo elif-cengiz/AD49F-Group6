@@ -62,19 +62,46 @@ def test_early_late_and_missed_with_the_sixty_day_edge():
     assert score_crises([DATES[39]], crises.iloc[:1], DATES)["result"].iloc[0] == "missed"
 
 
-def test_onsets_are_followed_false_or_undetermined():
-    stress = pd.Series(False, index=DATES)
-    stress.iloc[100] = True
-    onsets = [DATES[40], DATES[39], DATES[100], DATES[250]]
-    labels = score_onsets(onsets, stress)["result"].tolist()
-    assert labels == ["false", "followed", "followed", "undetermined"]
+def test_onsets_are_warned_false_or_undetermined():
+    crises = pd.DataFrame({"fall_pos": [100], "first_pos": [119], "last_pos": [125]})
+    onsets = [DATES[39], DATES[40], DATES[120], DATES[200], DATES[230]]
+    labels = score_onsets(onsets, crises, DATES)["result"].tolist()
+    # 61 days before the fall; exactly 60; during the crisis; 99 days of data left; 69 left
+    assert labels == ["false", "warned", "warned", "false", "undetermined"]
+
+
+def test_an_early_warning_is_never_also_a_false_alarm():
+    # Alarm 55 days before the fall starts, first stress day 70 days after the alarm.
+    crises = pd.DataFrame({"fall_pos": [155], "first_pos": [170], "last_pos": [175]})
+    onset = [DATES[100]]
+    assert score_crises(onset, crises, DATES)["result"].iloc[0] == "early"
+    assert score_onsets(onset, crises, DATES)["result"].iloc[0] == "warned"
+
+
+def test_race_ignores_alarms_and_crises_outside_the_period():
+    level = _level([100, 200])                          # falls start at 80 and 180
+    log_returns = np.log(level).diff().fillna(0.0)
+    alarms = {"pca": [DATES[70], DATES[170], DATES[230]]}
+    # Period 1 ends at 150: the crisis at 196 and the alarm at 170 are outside it,
+    # and the alarm at 70 has no data problem.
+    table, summary = race(alarms, log_returns, start=DATES[0], end=DATES[150])
+    assert len(table) == 1 and table["pca"].iloc[0] == "early, 10 d"
+    assert summary.loc["pca", "alarm_starts"] == 1
+    # Period 2 starts at 151: the alarm at 70 is outside it and cannot warn anything.
+    table, summary = race(alarms, log_returns, start=DATES[151], end=DATES[-1])
+    assert len(table) == 1 and table["pca"].iloc[0] == "early, 10 d"
+    assert summary.loc["pca", "alarm_starts"] == 2
+    assert summary.loc["pca", "undetermined"] == 1      # the start at 230 has 69 days left
+    # A training-period alarm cannot be credited with a later test-period crisis.
+    table, _ = race({"pca": [DATES[145]]}, log_returns, start=DATES[0], end=DATES[150])
+    assert len(table) == 1 and table["pca"].iloc[0] == "missed"
 
 
 def test_race_filters_by_period_and_counts():
     level = _level([100, 200])
     log_returns = np.log(level).diff().fillna(0.0)
     alarms = {
-        "pca": [DATES[70], DATES[230]],          # 10 days before fall 1; false alarm
+        "pca": [DATES[70], DATES[215]],          # 10 days before fall 1; false alarm
         "cluster": [DATES[165], DATES[290]],     # 15 days before fall 2; undetermined
     }
     table, summary = race(alarms, log_returns, start=DATES[0], end=DATES[-1])
@@ -84,6 +111,7 @@ def test_race_filters_by_period_and_counts():
     assert summary.loc["pca", "early"] == 1 and summary.loc["pca", "missed"] == 1
     assert summary.loc["pca", "false_alarms"] == 1
     assert summary.loc["cluster", "undetermined"] == 1
+    assert summary.loc["cluster", "warned"] == 1
     only_second, _ = race(alarms, log_returns, start=DATES[150], end=DATES[-1])
     assert len(only_second) == 1
 
@@ -91,5 +119,5 @@ def test_race_filters_by_period_and_counts():
 def test_inputs_are_validated():
     assert_raises_regex(ValueError, "same index", find_crises, _level([]), pd.Series(False, index=DATES[:10]))
     assert_raises_regex(ValueError, "XU100 index", score_onsets, [pd.Timestamp("1999-01-01")],
-                        pd.Series(False, index=DATES))
+                        pd.DataFrame({"fall_pos": [], "first_pos": [], "last_pos": []}), DATES)
     assert_raises_regex(ValueError, "drop", stress_days, _level([]), drop=1.5)

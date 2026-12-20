@@ -99,49 +99,61 @@ def score_crises(onsets, crises: pd.DataFrame, index: pd.DatetimeIndex,
     return pd.DataFrame(out, columns=["result", "lead_days", "alarm_start"], index=crises.index)
 
 
-def score_onsets(onsets, stress: pd.Series, *, lead_window: int = LEAD_WINDOW) -> pd.DataFrame:
-    """For each alarm start: 'followed' by a stress day within lead_window days
-    (the start day included), 'false' if not, or 'undetermined' if the data end first."""
-    _check_series(stress, "stress")
-    pos = _onset_positions(onsets, stress.index)
-    flags = stress.to_numpy(dtype=bool)
-    last = len(flags) - 1
+def score_onsets(onsets, crises: pd.DataFrame, index: pd.DatetimeIndex, *, end_pos: int | None = None,
+                 lead_window: int = LEAD_WINDOW, window: int = STRESS_WINDOW) -> pd.DataFrame:
+    """Label each alarm start with the same 60-day window used for crises.
+
+    'warned': the start lies between `lead_window` days before a crisis's start of
+    the fall and that crisis's last stress day, so every early or late warning is
+    also a warned start. 'undetermined': not warned, and fewer than
+    lead_window + window days of data follow it up to `end_pos` (a crisis whose
+    fall starts within lead_window days is only recognised up to `window` days
+    later). 'false': neither.
+    """
+    pos = _onset_positions(onsets, index)
+    end = len(index) - 1 if end_pos is None else int(end_pos)
     labels = []
     for p in pos:
-        if flags[p:p + lead_window + 1].any():
-            labels.append("followed")
-        elif p + lead_window > last:
+        warned = ((crises["fall_pos"] - lead_window <= p) & (p <= crises["last_pos"])).any()
+        if warned:
+            labels.append("warned")
+        elif p + lead_window + window > end:
             labels.append("undetermined")
         else:
             labels.append("false")
-    return pd.DataFrame({"onset": stress.index[pos], "result": labels})
+    return pd.DataFrame({"onset": index[pos], "result": labels})
 
 
 def race(alarms: dict, bench_log_returns: pd.Series, *, start, end) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Compare alarms on crises whose first stress day lies in [start, end].
+    """Compare alarms inside one period [start, end] (e.g. training or test).
 
-    `alarms` maps a name to an alarm-onset list (e.g. from alarm_onsets). Returns
-    (crisis table, summary table). Onsets are scored if they start in [start, end].
+    `alarms` maps a name to a list of alarm starts (e.g. from alarm_onsets).
+    Stress days use the full history for their 20-day look-back, but only
+    crises whose first stress day lies in the period and alarm starts inside
+    the period are scored, and the period end acts as the end of the data.
+    Returns (crisis table, summary table).
     """
     level = price_level(bench_log_returns)
     stress = stress_days(level)
+    index = level.index
+    lo = int(index.searchsorted(pd.Timestamp(start), side="left"))
+    hi = int(index.searchsorted(pd.Timestamp(end), side="right")) - 1
+    if hi < lo:
+        raise ValueError("The period contains no trading days")
     crises = find_crises(level, stress)
-    lo, hi = pd.Timestamp(start), pd.Timestamp(end)
-    in_period = (crises["first_stress"] >= lo) & (crises["first_stress"] <= hi)
-    crises = crises.loc[in_period].reset_index(drop=True)
+    crises = crises.loc[(crises["first_pos"] >= lo) & (crises["first_pos"] <= hi)].reset_index(drop=True)
     table = crises[["fall_start", "first_stress", "last_stress", "stress_days"]].copy()
     summary = {}
     for name, onsets in alarms.items():
-        scored = score_crises(onsets, crises, level.index)
+        own = [d for d in pd.DatetimeIndex(onsets) if index[lo] <= d <= index[hi]]
+        scored = score_crises(own, crises, index)
         table[name] = [
             "missed" if r.result == "missed"
             else f"early, {int(r.lead_days)} d" if r.result == "early"
             else f"late, {int(-r.lead_days)} d after fall start"
             for r in scored.itertuples()
         ]
-        onset_dates = pd.DatetimeIndex(onsets)
-        own = [d for d in onset_dates if lo <= d <= hi]
-        labels = score_onsets(own, stress)["result"] if own else pd.Series(dtype=object)
+        labels = score_onsets(own, crises, index, end_pos=hi)["result"]
         early = scored.loc[scored["result"] == "early", "lead_days"]
         summary[name] = {
             "crises": len(crises),
@@ -150,6 +162,7 @@ def race(alarms: dict, bench_log_returns: pd.Series, *, start, end) -> tuple[pd.
             "missed": int((scored["result"] == "missed").sum()),
             "mean_lead_days": float(early.mean()) if len(early) else np.nan,
             "alarm_starts": len(own),
+            "warned": int((labels == "warned").sum()),
             "false_alarms": int((labels == "false").sum()),
             "undetermined": int((labels == "undetermined").sum()),
         }

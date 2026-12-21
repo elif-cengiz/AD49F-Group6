@@ -23,3 +23,21 @@ gold instead of cash,"Cluster-balanced, no alarm",0.652820,0.313246,2.084051,-0.
 gold instead of cash,Cluster + PCA alarm,0.615128,0.241012,2.552274,-0.246609
 gold instead of cash,Cluster + clustering alarm,0.673847,0.296734,2.270880,-0.269752
 gold instead of cash,Cluster + combined alarm,0.638508,0.233406,2.735613,-0.264117
+"gold, traded one day later (post hoc)",XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+"gold, traded one day later (post hoc)",Equal weight,0.598534,0.294513,2.032282,-0.213504
+"gold, traded one day later (post hoc)","Cluster-balanced, no alarm",0.652820,0.313246,2.084051,-0.255087
+"gold, traded one day later (post hoc)",Cluster + PCA alarm,0.622720,0.240468,2.589612,-0.249191
+"gold, traded one day later (post hoc)",Cluster + clustering alarm,0.657339,0.299881,2.192001,-0.323688
+"gold, traded one day later (post hoc)",Cluster + combined alarm,0.624962,0.235838,2.649962,-0.320806
+position cap 10% (post hoc),XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+position cap 10% (post hoc),Equal weight,0.598534,0.294513,2.032282,-0.213504
+position cap 10% (post hoc),"Cluster-balanced, no alarm",0.622848,0.293115,2.124926,-0.219243
+position cap 10% (post hoc),Cluster + PCA alarm,0.379786,0.209881,1.809531,-0.220035
+position cap 10% (post hoc),Cluster + clustering alarm,0.587579,0.268714,2.186634,-0.178840
+position cap 10% (post hoc),Cluster + combined alarm,0.351150,0.192078,1.828161,-0.178950
+"position cap 20% (post hoc, first run)",XU100 buy-and-hold,0.445867,0.280269,1.590853,-0.228609
+"position cap 20% (post hoc, first run)",Equal weight,0.598534,0.294513,2.032282,-0.213504
+"position cap 20% (post hoc, first run)","Cluster-balanced, no alarm",0.639876,0.295346,2.166528,-0.228824
+"position cap 20% (post hoc, first run)",Cluster + PCA alarm,0.381339,0.211919,1.799459,-0.227856
+"position cap 20% (post hoc, first run)",Cluster + clustering alarm,0.597332,0.270819,2.205649,-0.190385
+"position cap 20% (post hoc, first run)",Cluster + combined alarm,0.347480,0.193532,1.795461,-0.188321

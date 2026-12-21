@@ -43,3 +43,17 @@ def test_concentration_of_equal_and_concentrated_weights():
     two = pd.DataFrame([[0.25, 0.25, 0.5]], index=DAYS[:1], columns=["A", "B", "C"])
     c = concentration(two, sectors={"A": "Retail", "B": "Retail", "C": "Bank"})
     assert c["Max stock weight, max"] == 0.5 and c["Max sector weight, max"] == 0.5
+
+
+def test_position_cap_moves_the_excess_to_other_stocks():
+    from src.risk import cap_weights
+    w = pd.Series([0.5, 0.2, 0.1, 0.1, 0.05, 0.05], index=list("ABCDEF"))
+    c = cap_weights(w, 0.25)
+    assert abs(c.sum() - 1) < 1e-12 and abs(c["A"] - 0.25) < 1e-12 and c.max() <= 0.25 + 1e-12
+    assert np.allclose(c[["C", "D"]].values / c[["E", "F"]].values, 2.0)   # ratios below the cap are kept
+    assert cap_weights(pd.Series([0.1] * 10), 0.25).eq(0.1).all()            # nothing to do
+    try:
+        cap_weights(pd.Series([0.25] * 4), 0.2)
+        assert False, "a cap below 1/N must fail"
+    except ValueError:
+        pass

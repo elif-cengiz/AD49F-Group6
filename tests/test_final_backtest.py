@@ -126,3 +126,16 @@ def test_equal_weight_is_reset_monthly():
     w = res["weights"][EW]
     months = first_days_of_months(res["returns"].index)
     assert np.allclose(w.loc[months, rets.columns].values, 1 / rets.shape[1])
+
+
+def test_capped_targets_respect_the_cap_and_late_gold_shifts_by_one_day():
+    rets, bench, _ = data()
+    days = rets.index[rets.index > pd.Timestamp(TRAIN_END)]
+    res = run_final(rets, bench, _k(), _alarms(rets), cap=0.2)
+    assert res["month_targets"].max().max() <= 0.2 + 1e-12
+    gold = pd.Series(np.log1p(np.linspace(-0.01, 0.01, len(rets))), index=rets.index)
+    on = days[10:30]
+    late = run_final(rets, bench, _k(), _alarms(rets, on), gold=gold, gold_one_day_late=True)
+    normal = run_final(rets, bench, _k(), _alarms(rets, on), gold=gold)
+    assert not np.allclose(late["returns"][CB_OR], normal["returns"][CB_OR])
+    assert np.allclose(late["returns"][CBN], normal["returns"][CBN])        # no alarm, no gold

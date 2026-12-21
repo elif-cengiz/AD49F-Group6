@@ -35,7 +35,7 @@ Fixed on 2026-12-18 and agreed by the whole team in the group chat, before any t
 | Start of the test | All portfolios start in cash and buy at the close of the first test day; the first purchase pays costs like any other trade | Same starting cost for every portfolio | 2026-12-18 | Team |
 | Costs | 10 bp commission per side on traded value; slippage 10 bp per side in the main scenario, 5 and 20 bp as robustness | | 2026-12-18 | Team |
 | Early-warning race | As in strategy_spec.md, section 10, implemented in src/race.py (PR #24): each alarm start gets one label (warned, false or undetermined), crises and alarm starts are scored only inside their own period | Ahmet's review: no start may count as both early and false, and periods must not leak into each other | 2026-12-18 | Team |
-| Robustness only (results in the main text use the rules above) | Alarm thresholds and window lengths; slippage 5 / 20 bp; gold instead of cash; position cap; stress defined on XU100 in USD | The TRY rule finds a single stress episode in 2015–2020 (Covid, March 2020); the August 2018 fall was mostly in the lira | 2026-12-18 | Team |
+| Robustness only (results in the main text use the rules above) | Alarm thresholds and window lengths; slippage 5 / 20 bp; gold instead of cash; position cap (level not fixed in advance) | | 2026-12-18 | Team |
 
 ## Backtest implementation details
 
@@ -50,6 +50,17 @@ Fixed in code (src/backtest.py, src/risk.py) before the first run on real data, 
 | Return/vol | Annual geometric return / annual volatility (252 days a year) | The ratio can be checked from the two numbers next to it; the presentation used the arithmetic mean | 2026-12-20 | Berke |
 | Turnover | Traded value (buys + sells) per year as a share of the portfolio, first purchase excluded | | 2026-12-20 | Berke |
 | Gold scenario | Gold bought and sold with the same costs as stocks | No separate cost data | 2026-12-20 | Berke |
+
+## Post-hoc additions
+
+Added after the test-period results had been seen. They are reported as exploratory and do not replace the results above.
+
+| Date | Addition | Reason | Had results been seen? |
+| --- | --- | --- | --- |
+| 2026-12-21 | Race with stress defined on XU100 in US dollars (Elif, PR #27) | No TRY crisis in 2021–2026. The spec uses US dollars only for portfolio performance; this stress definition was not agreed before the test results | Yes |
+| 2026-12-21 | Position cap of 10% per stock (twice the equal weight) in the cluster-balanced targets, excess spread over the other stocks in proportion to their weights. Level proposed by Elif and agreed before the capped results were looked at | Concentration of k = 2 (up to 50% in one stock) | Yes, the main results |
+| 2026-12-21 | Position cap of 20%, same method. Run first by Berke, before the team agreed on a level; kept so that nothing is hidden | | Yes |
+| 2026-12-21 | Gold traded one day later than the stocks | Gold closes in New York a few hours after Borsa Istanbul; checks that the gold result is not a timing effect | Yes |
 
 ## Later changes
 

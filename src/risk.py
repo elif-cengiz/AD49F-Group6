@@ -13,6 +13,30 @@ ALARM_EXPOSURE = 0.5              # share in stocks while an alarm is on
 DAYS_PER_YEAR = 252
 
 
+POSITION_CAP = 0.10               # robustness only: largest weight of one stock, 2 x equal weight (agreed 2026-12-21)
+POSITION_CAP_FIRST_RUN = 0.20     # run before the level was agreed; reported so that nothing is hidden
+
+
+def cap_weights(w: pd.Series, cap: float = POSITION_CAP) -> pd.Series:
+    """Limit every weight to `cap` and give the excess to the other stocks in proportion to their weights.
+
+    Repeated until no weight is above the cap. The total stays the same. Needs cap x number of stocks >= total.
+    """
+    total = float(w.sum())
+    if cap * len(w) < total - 1e-12:
+        raise ValueError("The cap is too low for this number of stocks")
+    w = w.astype(float).copy()
+    for _ in range(len(w)):
+        over = w > cap + 1e-12
+        if not over.any():
+            break
+        excess = float((w[over] - cap).sum())
+        w[over] = cap
+        free = w[w < cap - 1e-12]
+        w[free.index] += excess * free / free.sum()
+    return w * (total / w.sum())
+
+
 def cost_rate(slippage_bps: float = SLIPPAGE_BPS, commission_bps: float = COST_BPS) -> float:
     """Cost per unit of traded value, paid on buys and on sells (commission + slippage)."""
     if slippage_bps < 0 or commission_bps < 0:

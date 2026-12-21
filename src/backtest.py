@@ -165,8 +165,8 @@ def act3(rets, bench, fx, k=None):
 # Final project: six portfolios, daily alarms, costs (Member C). Rules: docs/strategy_spec.md.
 # Run:  python -m src.backtest
 # =====================================================================================================
-from src.risk import (ALARM_EXPOSURE, SLIPPAGE_BPS, SLIPPAGE_ROBUST, concentration,  # noqa: E402
-                      cost_rate, performance, to_usd, trading)
+from src.risk import (ALARM_EXPOSURE, POSITION_CAP, POSITION_CAP_FIRST_RUN, SLIPPAGE_BPS, SLIPPAGE_ROBUST,  # noqa: E402
+                      cap_weights, concentration, cost_rate, performance, to_usd, trading)
 
 XU = "XU100 buy-and-hold"
 CBN = "Cluster-balanced, no alarm"
@@ -286,11 +286,15 @@ def alarm_targets(month_targets: dict, state: pd.Series, days: pd.DatetimeIndex,
 
 
 def run_final(rets: pd.DataFrame, bench: pd.Series, k: int, alarms: dict, *,
-              slippage_bps: float = SLIPPAGE_BPS, gold: pd.Series | None = None) -> dict:
+              slippage_bps: float = SLIPPAGE_BPS, gold: pd.Series | None = None,
+              gold_one_day_late: bool = False, cap: float | None = None) -> dict:
     """The six portfolios on the test period (first trading day after TRAIN_END to the end).
 
     alarms: {"pca", "cluster", "combined"} -> alarm Series on all days (see compute_alarms).
     gold: TRY gold log returns; if given, the alarm portfolios hold gold instead of cash (robustness).
+    gold_one_day_late: gold is assumed to be bought and sold one day later than the stocks. Gold closes in
+        New York a few hours after Borsa Istanbul, so this conservative variant removes any doubt about timing.
+    cap: largest weight of one stock in the cluster-balanced targets (robustness), see risk.cap_weights.
     Every portfolio starts in cash and buys at the close of the first test day, paying the cost.
     """
     days = rets.index[rets.index > pd.Timestamp(TRAIN_END)]
@@ -298,10 +302,13 @@ def run_final(rets: pd.DataFrame, bench: pd.Series, k: int, alarms: dict, *,
     simple[BENCH_ASSET] = np.exp(bench.reindex(days)) - 1
     sleeve = None
     if gold is not None:
-        simple[GOLD_ASSET] = np.exp(gold.reindex(days)) - 1
+        g = gold.shift(-1) if gold_one_day_late else gold          # return of day t+1 booked on day t
+        simple[GOLD_ASSET] = (np.exp(g.reindex(days)) - 1).fillna(0.0)
         sleeve = GOLD_ASSET
     months = first_days_of_months(days)
     month_targets = monthly_cluster_targets(rets, months, k)
+    if cap is not None:
+        month_targets = {f: cap_weights(w, cap) for f, w in month_targets.items()}
     stocks = rets.columns
     ew = pd.Series(1 / len(stocks), index=stocks)
 
@@ -385,7 +392,11 @@ def final_report(out_dir: str = "results") -> dict:
 
     rows = {}
     for label, kw in ([(f"slippage {s} bp", {"slippage_bps": s}) for s in (SLIPPAGE_BPS, *SLIPPAGE_ROBUST)]
-                      + [("gold instead of cash", {"gold": gold})]):
+                      + [("gold instead of cash", {"gold": gold}),
+                         ("gold, traded one day later (post hoc)", {"gold": gold, "gold_one_day_late": True}),
+                         (f"position cap {POSITION_CAP:.0%} (post hoc)", {"cap": POSITION_CAP}),
+                         (f"position cap {POSITION_CAP_FIRST_RUN:.0%} (post hoc, first run)",
+                          {"cap": POSITION_CAP_FIRST_RUN})]):
         res = main if label == f"slippage {SLIPPAGE_BPS} bp" else run_final(rets, bench, k, alarms, **kw)
         perf = pd.DataFrame({n: performance(res["returns"][n]) for n in PORTFOLIOS}).T
         for n in PORTFOLIOS:

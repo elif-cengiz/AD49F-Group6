@@ -1,0 +1,7 @@
+,Turnover / year,Costs / year,Trading days,Avg. stock share
+XU100 buy-and-hold,0.000000,0.000350,1.000000,1.000000
+Equal weight,0.768452,0.001887,70.000000,1.000000
+"Cluster-balanced, no alarm",2.339562,0.005029,70.000000,1.000000
+Cluster + PCA alarm,2.054605,0.004459,77.000000,0.655583
+Cluster + clustering alarm,3.608659,0.007568,86.000000,0.932657
+Cluster + combined alarm,2.132442,0.004615,79.000000,0.614526

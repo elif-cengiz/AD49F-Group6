@@ -40,3 +40,33 @@ One entry per meaningful session. The "we audited the tool" moment in the presen
 - **How we verified it:** Compared each claim with the code line by line. Almost everything was correct.
 - **Bug caught / fix:** Claude said `fit_pca` "uses only the training data". In fact `fit_pca` fits whatever it is given; the training-only guarantee comes from `act1` (which passes `split(rets)[0]`) and from the test `test_fit_ignores_test_period`. `act1` even passes the full sample on purpose for the leakage check.
 - **Lesson:** An AI summary can state a guarantee that the code does not enforce by itself; check where the guarantee really comes from.
+
+### 2026-12-17 — Ahmet — Clustering and rolling silhouette alarm
+
+- **Task:** Build and verify a close-dated clustering alarm, calibrate on training observations, and document the research and integration limits.
+- **AI-assisted work:** Codex helped implement `src/alarm_cluster.py`, the targeted `ValueError` subclass in `src/clustering.py`, and the deterministic tests in `tests/test_alarm_cluster.py`. The review traced existing callers and checked the rolling slice, calibration boundary, and timing contract.
+- **Numerical checks:** During the portfolio review, a scripted reference check used NumPy correlation distances and a small portfolio with expected weights `[0.30, 0.20, 0.50]`. The deterministic hand-worked portfolio fixture reproduced `[1/3, 1/6, 1/4, 1/4]`. The hand-worked alarm fixture used interpolation rank `(5 - 1) * 0.10 = 0.4`, giving `0.14`, and the code returned `[True, False, False, pd.NA]` for scores `[0.10, 0.14, 0.20, NaN]`. These were scripted comparisons with expected values.
+- **Test results:** The complete synthetic runner passed 54 of 54 tests, including 17 clustering and 17 alarm tests. The frozen-data smoke test verified both manifest hashes, selected provisional `k=2` on training returns, and yielded 1,386 valid rolling scores, 119 warm-up dates, and zero invalid full windows. The fitted training threshold was 0.114099 with 139 flagged training dates. Local historical CSV hashes matched their originals.
+- **Limits:** The training alarm rate follows from the fitted quantile. The window and quantile need team approval, equal cluster capital can concentrate the portfolio, and the fixed universe and previously reviewed dates limit later out-of-sample interpretation. The 2021–2026 strategy test period was unevaluated in this work.
+
+### 2026-12-18 — Ahmet — Clustering hysteresis aligned with PCA
+
+- **AI-assisted work:** Codex compared the PCA and clustering interfaces, implemented training-only on/off calibration and the clustering state machine, and added deterministic onset and compatibility tests. The legacy single-threshold call still works.
+- **Verification:** Both runners passed 72 tests before editing and 80 afterward, with zero failures or skips. Each ran all six frozen-data tests with the CSVs present, and the frozen manifest hashes matched before and after. The hand-worked sequence matched both the nullable Boolean outputs and zero-based onset positions 2 and 8.
+- **Training check:** The frozen 2015–2020 slice yielded `k=2`, 1,386 valid 120-observation scores, an opening threshold of 0.114098686, and a closing threshold of 0.139847815. There were 11 episodes and 413 active observations (29.80% of valid scores). The methodology lists all episode dates and durations.
+- **Limits:** The diagnostics use parameters fitted on the same training period and provide no predictive claim. The strategy test period was unevaluated. Before the backtest, both alarms need the same test-boundary initialization convention.
+### 2026-12-18 — Elif — PCA absorption-ratio alarm
+
+- **Task:** Build the "PCA eye": a close-dated absorption-ratio alarm with the same interface as the clustering alarm.
+- **Prompt:** "Write src/alarm_pca.py with our agreed parameters (covariance, first 4 components, 120-day window, on above the training 90th percentile, off at the training median) and deterministic tests."
+- **What Claude produced:** `rolling_absorption_ratio`, `fit_pca_thresholds`, `pca_alarm` (with hysteresis) and `alarm_onsets` in src/alarm_pca.py, and 9 tests in tests/test_alarm_pca.py.
+- **How we verified it:** On the training data the new ratio matches the presentation's `absorption_ratio` helper in src/backtest.py exactly. One test compares a window with a hand eigenvalue computation, another checks that changing future returns does not change past values. The full runner passed 72 of 72 tests.
+- **Training-only check:** Thresholds on = 0.7321 and off = 0.6757 from 1,386 valid training scores. The alarm started 3 times in training (2015-11-11, 2016-11-03, 2020-03-12) and did not start during the August 2018 currency crisis. The 2021–2026 test period was not evaluated.
+- **Lesson:** Hysteresis (on above the 90th percentile, off at the median) keeps the alarm from switching every day when the ratio hovers near one threshold.
+### 2026-12-18 — Elif — Early-warning race
+
+- **Task:** Implement the race rules of strategy_spec.md section 10 (stress days, crises, start of the fall, early/late/missed, false and undetermined alarms).
+- **What Claude produced:** src/race.py and 8 deterministic tests in tests/test_race.py.
+- **How we verified it:** Hand-built price paths check the exact 15% edge (a fall of exactly 15% is not stress), the 60-day edge (60 days early counts, 61 does not), merging of close crises and the tie rule for the start of the fall. Two fixture mistakes in the first draft were caught by the tests and fixed. The full runner passed 80 of 80 tests.
+- **Training-only check:** One crisis in 2015–2020 (Covid: fall from 2020-02-17, first stress day 2020-03-10); all three alarms missed it. August 2018 is not a stress period under the TRY definition. The test period was not evaluated.
+- **Review fix (2026-12-20):** A teammate found that one alarm start could be both an early warning and a false alarm, and that starts outside a period could be scored in it. Alarm starts are now scored with the same window as crises (warned / false / undetermined, 80 days of data needed to call a start false), and each period only sees its own alarms and crises. Two edge-case tests were added; 82 of 82 tests pass.

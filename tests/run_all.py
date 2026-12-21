@@ -11,7 +11,18 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 failed = total = 0
-for mod_name in ["test_data", "test_pca", "test_clustering", "test_backtest"]:
+for mod_name in [
+    "test_data",
+    "test_frozen_data",
+    "test_pca",
+    "test_clustering",
+    "test_backtest",
+    "test_alarm_cluster",
+    "test_alarm_pca",
+    "test_race",
+    "test_risk",
+    "test_final_backtest",
+]:
     mod = importlib.import_module(mod_name)
     for name in sorted(n for n in dir(mod) if n.startswith("test_")):
         total += 1

@@ -50,11 +50,12 @@ def _markdown(df: pd.DataFrame) -> str:
 
 
 def main() -> None:
-    rets, bench, _ = load_data()
+    rets, bench, fx = load_data()
     train, test = split(rets)
     alarms, params = build_alarms(rets, train)
     onsets = {name: list(alarm_onsets(a)) for name, a in alarms.items()}
     bench = bench.loc[rets.index]
+    bench_usd = (bench - fx.loc[rets.index]).rename("XU100_USD")   # log return of XU100 in US dollars
 
     parts = [
         "# Early-warning race results",
@@ -64,8 +65,19 @@ def main() -> None:
         f"Fixed parameters: k = {params['k']}; PCA on > {params['pca_on']:.4f}, off <= {params['pca_off']:.4f}; "
         f"clustering on < {params['cluster_on']:.4f}, off >= {params['cluster_off']:.4f} (all from training data).",
     ]
-    for label, frame in (("Training (2015–2020)", train), ("Test (2021–2026)", test)):
-        table, summary = race(onsets, bench, start=frame.index[0], end=frame.index[-1])
+    runs = [("Training (2015–2020)", train, bench), ("Test (2021–2026)", test, bench)]
+    runs += [("Post-hoc, stress in US dollars: training (2015–2020)", train, bench_usd),
+             ("Post-hoc, stress in US dollars: test (2021–2026)", test, bench_usd)]
+    for label, frame, index_returns in runs:
+        if label.startswith("Post-hoc") and "training" in label:
+            parts += ["", "---", "",
+                      "## Post-hoc exploratory analysis (not part of the pre-registered result)", "",
+                      "Added on 2026-12-20, **after** we saw that the test period contains no crisis under the "
+                      "main rule (XU100 in Turkish lira). Every rule is unchanged except that XU100 is measured in "
+                      "US dollars. The specification agreed before the test results (strategy_spec.md) asked for "
+                      "dollar results of portfolio performance only, not for a dollar stress definition, so these "
+                      "numbers are post-hoc and exploratory and must be read with that in mind."]
+        table, summary = race(onsets, index_returns, start=frame.index[0], end=frame.index[-1])
         print(f"\n=== {label}\n{table.to_string()}\n{summary.to_string()}")
         summary = summary.reset_index().rename(columns={"index": "alarm"})
         parts += ["", f"## {label}", "", "### Crises", "",

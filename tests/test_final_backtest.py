@@ -100,7 +100,8 @@ def test_alarm_portfolio_halves_stocks_while_the_alarm_is_on():
     res = run_final(rets, bench, _k(), _alarms(rets, on))
     share = res["stock_share"][CB_OR]
     assert np.allclose(share.loc[days[101]:days[150]], ALARM_EXPOSURE, atol=0.03)   # drift moves it a little
-    assert share.loc[days[101]] == ALARM_EXPOSURE and share.loc[days[151]] == 1.0
+    assert np.isclose(share.loc[days[101]], ALARM_EXPOSURE, atol=1e-12, rtol=0)
+    assert np.isclose(share.loc[days[151]], 1.0, atol=1e-12, rtol=0)
     assert abs(share.loc[days[99]] - 1.0) < 1e-12
 
 
